@@ -1,68 +1,59 @@
 from flask import Flask, request, jsonify
-import requests
 import os
+import requests
 
 app = Flask(__name__)
 
 WHAPI_TOKEN = os.getenv("WHAPI_TOKEN")
-INSTANCE_URL = os.getenv("INSTANCE_URL")  # https://gate.whapi.cloud/ID_INSTANCIA
+INSTANCE_URL = os.getenv("INSTANCE_URL")
 
-def send_group_setting(group_id, mode):
-    url = f"{INSTANCE_URL}/groups/{group_id}/settings"
-    headers = {"Authorization": WHAPI_TOKEN}
-    
-    # mode = "open" o "closed"
-    payload = {
-        "send_messages": mode  # "all" = abierto / "admins" = cerrado
-    }
-    
-    return requests.post(url, json=payload, headers=headers)
-
-
-def send_message(to, text):
+def enviar_mensaje(numero, texto):
     url = f"{INSTANCE_URL}/messages/text"
-    headers = {"Authorization": WHAPI_TOKEN}
-    payload = {"to": to, "body": text}
-    requests.post(url, json=payload, headers=headers)
+    headers = {
+        "Authorization": f"Bearer {WHAPI_TOKEN}",
+        "Content-Type": "application/json"
+    }
+    data = {
+        "to": numero,
+        "body": texto
+    }
+    requests.post(url, json=data, headers=headers)
 
+def cambiar_estado_grupo(grupo_id, estado):
+    url = f"{INSTANCE_URL}/groups/{grupo_id}/settings"
+    headers = {
+        "Authorization": f"Bearer {WHAPI_TOKEN}",
+        "Content-Type": "application/json"
+    }
+    data = {"send_messages": estado}
+    return requests.patch(url, json=data, headers=headers)
 
 @app.route("/", methods=["GET"])
 def home():
-    return "Bot WhatsApp activo."
+    return "Bot funcionando correctamente!"
 
-
-@app.route("/", methods=["POST"])
+# 🚨 ESTA ES LA RUTA QUE WHAPI NECESITA
+@app.route("/webhook", methods=["POST"])
 def webhook():
     data = request.json
 
     try:
-        msg = data["messages"][0]
-        chat_id = msg["chatId"]
-        text = msg["text"]["body"].lower()
+        mensaje = data["messages"][0]["body"]
+        numero = data["messages"][0]["from"]
+        grupo = data["messages"][0].get("chatId")  # ID DEL GRUPO
 
-        # Solo funciona en grupos (ID termina en @g.us)
-        if "@g.us" not in chat_id:
-            return jsonify({"status": "ignored"})
+        if mensaje.lower() == "!open":
+            cambiar_estado_grupo(grupo, True)
+            enviar_mensaje(grupo, "🔓 Grupo abierto")
 
-        # ========================
-        # COMANDO: !open
-        # ========================
-        if text == "!open":
-            send_group_setting(chat_id, "all")
-            send_message(chat_id, "🔓 *Grupo abierto* — todos pueden enviar mensajes.")
-        
-        # ========================
-        # COMANDO: !closed
-        # ========================
-        elif text == "!closed":
-            send_group_setting(chat_id, "admins")
-            send_message(chat_id, "🔒 *Grupo cerrado* — solo admins pueden enviar mensajes.")
+        elif mensaje.lower() == "!closed":
+            cambiar_estado_grupo(grupo, False)
+            enviar_mensaje(grupo, "🔒 Grupo cerrado")
 
-    except Exception as e:
-        print("Error:", e)
-
+    except:
+        pass
+    
     return jsonify({"status": "ok"})
-
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
